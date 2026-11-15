@@ -1,19 +1,36 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   fetchSections,
   prefetchInitialContent,
   prefetchTopicDetails,
 } from "./api";
 import { useSageChat } from "./chat";
-import { AskScreen } from "./components/AskScreen";
 import { BottomNav } from "./components/Chrome";
 import { HomeScreen } from "./components/HomeScreen";
-import { ReaderScreen } from "./components/ReaderScreen";
-import { SavedScreen } from "./components/SavedScreen";
-import { SectionScreen } from "./components/SectionScreen";
 import { useSageStore } from "./store";
 import type { AskContext, AskSource, Screen, Section } from "./types";
 import "./App.css";
+
+const AskScreen = lazy(() =>
+  import("./components/AskScreen").then(({ AskScreen: component }) => ({
+    default: component,
+  })),
+);
+const ReaderScreen = lazy(() =>
+  import("./components/ReaderScreen").then(({ ReaderScreen: component }) => ({
+    default: component,
+  })),
+);
+const SavedScreen = lazy(() =>
+  import("./components/SavedScreen").then(({ SavedScreen: component }) => ({
+    default: component,
+  })),
+);
+const SectionScreen = lazy(() =>
+  import("./components/SectionScreen").then(({ SectionScreen: component }) => ({
+    default: component,
+  })),
+);
 
 function App() {
   const {
@@ -35,11 +52,26 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let idleCallback: number | undefined;
+    let timeout: number | undefined;
 
     fetchSections(controller.signal)
       .then((loaded) => {
         setSections(loaded);
         setLoading(false);
+
+        const warmCollections = () => {
+          prefetchInitialContent().catch(() => {
+            // Best-effort; screens fall back to their normal loading states.
+          });
+        };
+        if (typeof window.requestIdleCallback === "function") {
+          idleCallback = window.requestIdleCallback(warmCollections, {
+            timeout: 2_000,
+          });
+        } else {
+          timeout = window.setTimeout(warmCollections, 1_000);
+        }
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -51,13 +83,16 @@ function App() {
         setLoading(false);
       });
 
-    // Start warming the collections immediately instead of waiting for the
-    // (much cheaper) sections request to finish first.
-    prefetchInitialContent().catch(() => {
-      // Best-effort; screens fall back to their normal loading states.
-    });
-
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (
+        idleCallback !== undefined &&
+        typeof window.cancelIdleCallback === "function"
+      ) {
+        window.cancelIdleCallback(idleCallback);
+      }
+      if (timeout !== undefined) window.clearTimeout(timeout);
+    };
   }, [attempt]);
 
   // Opening the "continue reading" card should also be instant.
@@ -130,77 +165,86 @@ function App() {
 
   return (
     <div className="app-frame">
-      {screen.name === "home" && (
-        <HomeScreen
-          sections={sections}
-          loading={loading}
-          error={sectionsError}
-          onRetry={retrySections}
-          state={state}
-          onOpenSection={openSection}
-          onOpenTopic={openTopic}
-          onAsk={openAsk}
-        />
-      )}
-
-      {screen.name === "section" &&
-        (activeSection ? (
-          <SectionScreen
-            key={activeSection.id}
-            section={activeSection}
+      <Suspense
+        fallback={
+          <section className="screen route-loading" role="status">
+            <span className="route-loading-spinner" aria-hidden="true" />
+            <span>Opening...</span>
+          </section>
+        }
+      >
+        {screen.name === "home" && (
+          <HomeScreen
+            sections={sections}
+            loading={loading}
+            error={sectionsError}
+            onRetry={retrySections}
             state={state}
-            isDone={isDone}
+            onOpenSection={openSection}
+            onOpenTopic={openTopic}
+            onAsk={openAsk}
+          />
+        )}
+
+        {screen.name === "section" &&
+          (activeSection ? (
+            <SectionScreen
+              key={activeSection.id}
+              section={activeSection}
+              state={state}
+              isDone={isDone}
+              onBack={goBack}
+              onAsk={openAsk}
+              onOpenTopic={openTopic}
+            />
+          ) : (
+            <section className="screen missing-screen">
+              <p>That collection is not available.</p>
+              <button type="button" className="text-button" onClick={goBack}>
+                Go back
+              </button>
+            </section>
+          ))}
+
+        {screen.name === "reader" && (
+          <ReaderScreen
+            key={screen.topicId}
+            topicId={screen.topicId}
+            sections={sections}
             onBack={goBack}
             onAsk={openAsk}
-            onOpenTopic={openTopic}
+            onChangeTopic={changeTopic}
+            isDone={isDone}
+            markDone={markDone}
+            isSaved={isSaved}
+            toggleSaved={toggleSaved}
+            remember={remember}
+            size={state.size}
+            theme={state.theme}
+            setSize={setSize}
+            setTheme={setTheme}
           />
-        ) : (
-          <section className="screen missing-screen">
-            <p>That collection is not available.</p>
-            <button type="button" className="text-button" onClick={goBack}>
-              Go back
-            </button>
-          </section>
-        ))}
+        )}
 
-      {screen.name === "reader" && (
-        <ReaderScreen
-          key={screen.topicId}
-          topicId={screen.topicId}
-          sections={sections}
-          onBack={goBack}
-          onAsk={openAsk}
-          onChangeTopic={changeTopic}
-          isDone={isDone}
-          markDone={markDone}
-          isSaved={isSaved}
-          toggleSaved={toggleSaved}
-          remember={remember}
-          size={state.size}
-          theme={state.theme}
-          setSize={setSize}
-          setTheme={setTheme}
-        />
-      )}
+        {screen.name === "ask" && (
+          <AskScreen
+            chat={chat}
+            context={screen.context}
+            sections={sections}
+            onBack={goBack}
+            onOpenSource={openSource}
+          />
+        )}
 
-      {screen.name === "ask" && (
-        <AskScreen
-          chat={chat}
-          context={screen.context}
-          sections={sections}
-          onBack={goBack}
-          onOpenSource={openSource}
-        />
-      )}
-
-      {screen.name === "saved" && (
-        <SavedScreen
-          saved={state.saved}
-          sections={sections}
-          onOpenTopic={openTopic}
-          onExplore={() => selectTab("home")}
-        />
-      )}
+        {screen.name === "saved" && (
+          <SavedScreen
+            saved={state.saved}
+            sections={sections}
+            onOpenTopic={openTopic}
+            onExplore={() => selectTab("home")}
+          />
+        )}
+      </Suspense>
 
       {(screen.name === "home" || screen.name === "saved") && (
         <BottomNav

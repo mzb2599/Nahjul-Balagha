@@ -66,6 +66,23 @@
   color: var(--muted);
 }
 
+.route-loading {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.route-loading-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--line);
+  border-top-color: var(--amber);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
 /* ---------------------------------------------------------------------------
    Shared controls
 --------------------------------------------------------------------------- */
