@@ -49,6 +49,9 @@ function App() {
   const [sectionsError, setSectionsError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [stack, setStack] = useState<Screen[]>([{ name: "home" }]);
+  const [visitedTabs, setVisitedTabs] = useState<Set<"home" | "saved">>(
+    () => new Set(["home"]),
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -112,6 +115,8 @@ function App() {
     screen.name === "section"
       ? sections.find((section) => section.id === screen.sectionId)
       : undefined;
+  const homeActive = screen.name === "home";
+  const savedActive = screen.name === "saved";
 
   function navigate(nextScreen: Screen) {
     setStack((current) => [...current, nextScreen]);
@@ -128,6 +133,9 @@ function App() {
   }
 
   function selectTab(tab: "home" | "saved") {
+    setVisitedTabs((current) =>
+      current.has(tab) ? current : new Set(current).add(tab),
+    );
     setStack([{ name: tab }]);
   }
 
@@ -165,15 +173,8 @@ function App() {
 
   return (
     <div className="app-frame">
-      <Suspense
-        fallback={
-          <section className="screen route-loading" role="status">
-            <span className="route-loading-spinner" aria-hidden="true" />
-            <span>Opening...</span>
-          </section>
-        }
-      >
-        {screen.name === "home" && (
+      {visitedTabs.has("home") && (
+        <div className="tab-screen" hidden={!homeActive}>
           <HomeScreen
             sections={sections}
             loading={loading}
@@ -184,69 +185,91 @@ function App() {
             onOpenTopic={openTopic}
             onAsk={openAsk}
           />
-        )}
+        </div>
+      )}
 
-        {screen.name === "section" &&
-          (activeSection ? (
-            <SectionScreen
-              key={activeSection.id}
-              section={activeSection}
-              state={state}
-              isDone={isDone}
+      {visitedTabs.has("saved") && (
+        <div className="tab-screen" hidden={!savedActive}>
+          <Suspense
+            fallback={
+              <section className="screen route-loading" role="status">
+                <span className="route-loading-spinner" aria-hidden="true" />
+                <span>Opening...</span>
+              </section>
+            }
+          >
+            <SavedScreen
+              saved={state.saved}
+              sections={sections}
+              onOpenTopic={openTopic}
+              onExplore={() => selectTab("home")}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {screen.name !== "home" && screen.name !== "saved" && (
+        <Suspense
+          fallback={
+            <section className="screen route-loading" role="status">
+              <span className="route-loading-spinner" aria-hidden="true" />
+              <span>Opening...</span>
+            </section>
+          }
+        >
+          {screen.name === "section" &&
+            (activeSection ? (
+              <SectionScreen
+                key={activeSection.id}
+                section={activeSection}
+                state={state}
+                isDone={isDone}
+                onBack={goBack}
+                onAsk={openAsk}
+                onOpenTopic={openTopic}
+              />
+            ) : (
+              <section className="screen missing-screen">
+                <p>That collection is not available.</p>
+                <button type="button" className="text-button" onClick={goBack}>
+                  Go back
+                </button>
+              </section>
+            ))}
+
+          {screen.name === "reader" && (
+            <ReaderScreen
+              key={screen.topicId}
+              topicId={screen.topicId}
+              sections={sections}
               onBack={goBack}
               onAsk={openAsk}
-              onOpenTopic={openTopic}
+              onChangeTopic={changeTopic}
+              isDone={isDone}
+              markDone={markDone}
+              isSaved={isSaved}
+              toggleSaved={toggleSaved}
+              remember={remember}
+              size={state.size}
+              theme={state.theme}
+              setSize={setSize}
+              setTheme={setTheme}
             />
-          ) : (
-            <section className="screen missing-screen">
-              <p>That collection is not available.</p>
-              <button type="button" className="text-button" onClick={goBack}>
-                Go back
-              </button>
-            </section>
-          ))}
+          )}
 
-        {screen.name === "reader" && (
-          <ReaderScreen
-            key={screen.topicId}
-            topicId={screen.topicId}
-            sections={sections}
-            onBack={goBack}
-            onAsk={openAsk}
-            onChangeTopic={changeTopic}
-            isDone={isDone}
-            markDone={markDone}
-            isSaved={isSaved}
-            toggleSaved={toggleSaved}
-            remember={remember}
-            size={state.size}
-            theme={state.theme}
-            setSize={setSize}
-            setTheme={setTheme}
-          />
-        )}
+          {screen.name === "ask" && (
+            <AskScreen
+              chat={chat}
+              context={screen.context}
+              sections={sections}
+              onBack={goBack}
+              onOpenSource={openSource}
+            />
+          )}
+        </Suspense>
+      )}
 
-        {screen.name === "ask" && (
-          <AskScreen
-            chat={chat}
-            context={screen.context}
-            sections={sections}
-            onBack={goBack}
-            onOpenSource={openSource}
-          />
-        )}
-
-        {screen.name === "saved" && (
-          <SavedScreen
-            saved={state.saved}
-            sections={sections}
-            onOpenTopic={openTopic}
-            onExplore={() => selectTab("home")}
-          />
-        )}
-      </Suspense>
-
-      {(screen.name === "home" || screen.name === "saved") && (
+      {(homeActive || savedActive) && (
         <BottomNav
           active={screen.name}
           savedCount={state.saved.length}
