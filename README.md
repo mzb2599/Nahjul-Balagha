@@ -15,6 +15,16 @@ Copy-Item .env.example .env
 
 Edit `.env` and set your Gemini API key, Qdrant URL, and Qdrant API key. Set `PDF_PATH` to the PDF location. Alternatively, put `Nahjul-Balagha.pdf` in this folder and keep the example path.
 
+### Backend tests and lint
+
+Install the development dependencies from the project root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m pytest
+```
+
 The API is intentionally private by default. Set `ALLOW_PUBLIC_API=true` only when you are deliberately exposing it beyond localhost/internal use. `ALLOWED_HOSTS` controls the trusted local hosts for the same-machine UI and local clients.
 
 The app defaults to the separate Qdrant collection `nahjul_balagha_ai_gemini`; it does not delete or modify an older collection. Gemini embeddings use 768 dimensions by default. `EMBEDDING_MODEL` and `VECTOR_SIZE` can override these defaults, but the chosen model output dimension must match `VECTOR_SIZE`.
