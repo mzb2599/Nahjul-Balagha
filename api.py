@@ -5,6 +5,8 @@ import logging
 import os
 import threading
 import time
+from collections import deque
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
@@ -197,6 +199,77 @@ _answer_cache: OrderedDict[
 _answer_cache_lock = threading.Lock()
 
 
+@dataclass
+class _AskRateWindow:
+    minute: deque[float]
+    hour: deque[float]
+
+
+_ask_rate_lock = threading.Lock()
+_ask_rate_windows: dict[str, _AskRateWindow] = {}
+
+
+def _clear_ask_rate_limits() -> None:
+    with _ask_rate_lock:
+        _ask_rate_windows.clear()
+
+
+def _client_ip(request: Request, trust_proxy_headers: bool) -> str:
+    if trust_proxy_headers:
+        forwarded_for = request.headers.get("x-forwarded-for", "")
+        if forwarded_for:
+            return forwarded_for.split(",", 1)[0].strip()
+    return (request.client.host or "unknown") if request.client else "unknown"
+
+
+def _enforce_ask_rate_limit(request: Request, settings: Any) -> None:
+    if not settings.allow_public_api:
+        return
+
+    now = time.monotonic()
+    minute_cutoff = now - 60.0
+    hour_cutoff = now - 3600.0
+    client_ip = _client_ip(request, settings.trust_proxy_headers)
+
+    with _ask_rate_lock:
+        window = _ask_rate_windows.setdefault(
+            client_ip,
+            _AskRateWindow(minute=deque(), hour=deque()),
+        )
+        while window.minute and window.minute[0] <= minute_cutoff:
+            window.minute.popleft()
+        while window.hour and window.hour[0] <= hour_cutoff:
+            window.hour.popleft()
+
+        for stored_ip, stored_window in list(_ask_rate_windows.items()):
+            if stored_ip == client_ip:
+                continue
+            if not stored_window.minute and not stored_window.hour:
+                _ask_rate_windows.pop(stored_ip, None)
+
+        retry_after = 60
+        if len(window.minute) >= settings.ask_per_minute:
+            retry_after = max(
+                1,
+                int(60 - (now - window.minute[0])),
+            )
+        elif len(window.hour) >= settings.ask_per_hour:
+            retry_after = max(
+                1,
+                int(3600 - (now - window.hour[0])),
+            )
+        else:
+            window.minute.append(now)
+            window.hour.append(now)
+            return
+
+    raise HTTPException(
+        status_code=429,
+        detail="Too many questions. Please wait before trying again.",
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
 def _index_available(store: Any) -> bool:
     global _index_checked_until, _index_ready
 
@@ -375,17 +448,18 @@ def get_book_section_entry(section: str, number: int):
 
 
 @app.post("/api/ask")
-def ask(request: AskRequest):
-    question = request.resolved_question()
+def ask(request: Request, body: AskRequest):
+    question = body.resolved_question()
     if not question:
         raise HTTPException(status_code=422, detail="A question is required.")
     settings = get_settings()
+    _enforce_ask_rate_limit(request, settings)
     started = time.perf_counter()
 
     cache_key = (
         " ".join(question.lower().split()),
-        request.sectionId,
-        request.topicId,
+        body.sectionId,
+        body.topicId,
         settings.answer_limit,
     )
     cached = _cached_answer(cache_key)
@@ -406,9 +480,9 @@ def ask(request: AskRequest):
             store,
             model,
             limit=settings.answer_limit,
-            context=_reader_context(request),
-            section_id=request.sectionId,
-            topic_id=request.topicId,
+            context=_reader_context(body),
+            section_id=body.sectionId,
+            topic_id=body.topicId,
             source_resolver=_resolve_source,
         )
         _store_answer(cache_key, result)

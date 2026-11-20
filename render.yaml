@@ -25,6 +25,12 @@ services:
         value: "3"
       - key: ANSWER_LIMIT
         value: "8"
+      - key: ASK_PER_MINUTE
+        value: "10"
+      - key: ASK_PER_HOUR
+        value: "60"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
       - key: GEMINI_API_KEY
         sync: false
       - key: QDRANT_URL

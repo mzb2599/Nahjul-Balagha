@@ -85,6 +85,11 @@ uvicorn api:app --host 0.0.0.0 --port $PORT
 
 In the Render dashboard, set at minimum `GEMINI_API_KEY`, `QDRANT_URL`, and `QDRANT_API_KEY`. For the public UI, keep `ALLOW_PUBLIC_API=true` and list the site in `CORS_ORIGINS`.
 
+Public Ask AI requests are limited per client IP with `ASK_PER_MINUTE`
+(default `10`) and `ASK_PER_HOUR` (default `60`). Set `TRUST_PROXY_HEADERS=true`
+on Render so the limiter uses the forwarded client address rather than the proxy
+address. When this is disabled, direct client addresses are used.
+
 Two deployment details matter for Ask AI:
 
 - **Redeploy after API changes.** A stale Render deployment can reject the UI's current request body with a `422` or fail the answer with a `500`. Push to `master` and confirm the Render deploy finished.

@@ -24,6 +24,9 @@ class Settings:
     answer_limit: int = 8
     gemini_timeout_seconds: int = 60
     gemini_max_retries: int = 3
+    ask_per_minute: int = 10
+    ask_per_hour: int = 60
+    trust_proxy_headers: bool = False
     allow_public_api: bool = False
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
 
@@ -70,6 +73,19 @@ def get_settings() -> Settings:
         answer_limit=int(os.getenv("ANSWER_LIMIT", "8")),
         gemini_timeout_seconds=int(os.getenv("GEMINI_TIMEOUT_SECONDS", "60")),
         gemini_max_retries=int(os.getenv("GEMINI_MAX_RETRIES", "3")),
+        ask_per_minute=max(
+            1,
+            int(os.getenv("ASK_PER_MINUTE", "10")),
+        ),
+        ask_per_hour=max(
+            1,
+            int(os.getenv("ASK_PER_HOUR", "60")),
+        ),
+        trust_proxy_headers=os.getenv(
+            "TRUST_PROXY_HEADERS",
+            "false",
+        ).strip().lower()
+        in {"1", "true", "yes", "on"},
         allow_public_api=allow_public_api,
         allowed_hosts=allowed_hosts,
     )
